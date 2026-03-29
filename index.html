@@ -1,0 +1,2862 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Scaffold — Organogram Builder</title>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+            rel="stylesheet"
+        />
+        <style>
+            *,
+            *::before,
+            *::after {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            body {
+                font-family:
+                    "Plus Jakarta Sans",
+                    -apple-system,
+                    BlinkMacSystemFont,
+                    sans-serif;
+                background: #07111f;
+                color: #f3f4f6;
+                height: 100vh;
+                overflow: hidden;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+            }
+            #root {
+                display: flex;
+                flex-direction: column;
+                height: 100vh;
+            }
+            input,
+            textarea,
+            button,
+            select {
+                font-family: inherit;
+            }
+            input:focus,
+            textarea:focus {
+                outline: none;
+            }
+            ::-webkit-scrollbar {
+                width: 5px;
+                height: 5px;
+            }
+            ::-webkit-scrollbar-track {
+                background: #0a1526;
+            }
+            ::-webkit-scrollbar-thumb {
+                background: #1a2940;
+                border-radius: 3px;
+            }
+            ::selection {
+                background: #1e6bd6;
+                color: #fff;
+            }
+        </style>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+        <!-- Cloudflare Web Analytics -->
+        <script
+            defer
+            src="https://static.cloudflareinsights.com/beacon.min.js"
+            data-cf-beacon='{"token": "b37a29beae364749a0ac2dc1422cb005"}'
+        ></script>
+        <!-- End Cloudflare Web Analytics -->
+        <!-- Clarity Web Analytics -->
+        <script type="text/javascript">
+            (function (c, l, a, r, i, t, y) {
+                c[a] =
+                    c[a] ||
+                    function () {
+                        (c[a].q = c[a].q || []).push(arguments);
+                    };
+                t = l.createElement(r);
+                t.async = 1;
+                t.src = "https://www.clarity.ms/tag/" + i;
+                y = l.getElementsByTagName(r)[0];
+                y.parentNode.insertBefore(t, y);
+            })(window, document, "clarity", "script", "w3edl7tn2t");
+        </script>
+        <!-- End Clarity Web Analytics -->
+    </head>
+    <body>
+        <div id="root"></div>
+        <script type="text/babel">
+            const { useState, useRef, useMemo } = React;
+            const h = React.createElement;
+
+            // ── DESIGN TOKENS ──────────────────────────────────────────────────────────
+            const C = {
+                bg: "#07111F",
+                bgSoft: "#0A1526",
+                bgMuted: "#0D182B",
+                card: "#091423",
+                border: "#1A2940",
+                borderMid: "#243550",
+                text: "#F3F4F6",
+                textMid: "#B3BED0",
+                textLight: "#7F8A9B",
+                green: "#22C55E",
+                red: "#EF4444",
+                gold: "#E6B85C",
+                blue: "#1E6BD6",
+            };
+
+            const TEAM_COLORS = [
+                { id: "blue", hex: "#1E6BD6", label: "Blue" },
+                { id: "teal", hex: "#0EA5C9", label: "Teal" },
+                { id: "green", hex: "#22C55E", label: "Green" },
+                { id: "gold", hex: "#E6B85C", label: "Gold" },
+                { id: "purple", hex: "#7C3AED", label: "Purple" },
+                { id: "pink", hex: "#EC4899", label: "Pink" },
+                { id: "orange", hex: "#F97316", label: "Orange" },
+                { id: "red", hex: "#EF4444", label: "Red" },
+            ];
+
+            const SENIORITY = [
+                {
+                    id: "vp",
+                    label: "VP / Director",
+                    bw: 4,
+                    bs: "double",
+                    bc: "#3A5A8A",
+                },
+                {
+                    id: "senior_mgr",
+                    label: "Senior Manager / Manager",
+                    bw: 2,
+                    bs: "solid",
+                    bc: "#2A4A70",
+                },
+                {
+                    id: "lead",
+                    label: "Lead / Associate",
+                    bw: 2,
+                    bs: "solid",
+                    bc: "#1A2940",
+                },
+                {
+                    id: "junior",
+                    label: "Junior / Executive",
+                    bw: 1,
+                    bs: "solid",
+                    bc: "#1A2940",
+                },
+                {
+                    id: "assistant",
+                    label: "Assistant",
+                    bw: 1,
+                    bs: "dashed",
+                    bc: "#1A2940",
+                    small: true,
+                },
+            ];
+
+            // ── SIZING & SPACING ────────────────────────────────────────────────────────
+            const NW = 175,
+                NH = 84; // standard node width / height
+            const AW = 120,
+                AH = 60; // assistant node (compact side-car)
+            const SW = 56; // spacer width
+            const HGAP = 24; // horizontal gap between siblings
+            const VGAP = 56; // vertical gap parent → first child row
+            const ROW_VGAP = 36; // vertical gap between packed rows of the same parent
+            const PAD = 60; // canvas padding
+            const ASST_HGAP = 20; // gap between parent right edge and assistant left edge
+
+            // ── NODE HELPERS ────────────────────────────────────────────────────────────
+            function getNodeDims(node) {
+                if (!node || node.type === "spacer") return { w: SW, h: NH };
+                const s = SENIORITY.find((x) => x.id === node.seniority);
+                return s && s.small ? { w: AW, h: AH } : { w: NW, h: NH };
+            }
+            function senStyle(senId) {
+                const s = SENIORITY.find((x) => x.id === senId) || SENIORITY[3];
+                return `${s.bw}px ${s.bs} ${s.bc}`;
+            }
+            function teamHex(colorId) {
+                return (
+                    TEAM_COLORS.find((c) => c.id === colorId)?.hex ||
+                    TEAM_COLORS[0].hex
+                );
+            }
+            function uid() {
+                return "_" + Math.random().toString(36).slice(2, 9);
+            }
+            function makeNode(overrides = {}) {
+                return {
+                    id: uid(),
+                    type: "individual",
+                    name: "",
+                    jobTitle: "",
+                    fte: 100,
+                    seniority: "junior",
+                    teamColor: "blue",
+                    description: "",
+                    childIds: [],
+                    ...overrides,
+                };
+            }
+
+            // ── LAYOUT HELPERS ──────────────────────────────────────────────────────────
+            // Children that are NOT assistant-grade (participate in vertical tree layout)
+            function normalKids(node, nodes) {
+                return (node.childIds || []).filter((id) => {
+                    const c = nodes[id];
+                    return c && c.seniority !== "assistant";
+                });
+            }
+            // Assistant-grade children (placed to the side of the parent)
+            function asstKids(node, nodes) {
+                return (node.childIds || []).filter((id) => {
+                    const c = nodes[id];
+                    return c && c.seniority === "assistant";
+                });
+            }
+            // Group an array of child ids into rows: ≤3 → one row, >3 → pairs of 2
+            function toRows(kids) {
+                if (kids.length <= 3) return [kids];
+                const rows = [];
+                for (let i = 0; i < kids.length; i += 2)
+                    rows.push(kids.slice(i, i + 2));
+                return rows;
+            }
+            // Root's direct children always stay in one row regardless of count
+            function rowsFor(nodeId, kids, rootId) {
+                return nodeId === rootId ? [kids] : toRows(kids);
+            }
+
+            // Horizontal space consumed by a subtree rooted at `id`
+            // (Accounts for assistant width being bolted onto the right of the node)
+            function subtreeW(id, nodes, rootId, collapsedIds = {}) {
+                const node = nodes[id];
+                if (!node) return NW;
+                const { w } = getNodeDims(node);
+                const assts = asstKids(node, nodes);
+                const aExtra = assts.length ? ASST_HGAP + AW : 0;
+
+                if (collapsedIds[id]) return w + aExtra; // collapsed: treat as leaf
+
+                const kids = normalKids(node, nodes);
+                if (!kids.length) return w + aExtra;
+
+                const rows = rowsFor(id, kids, rootId);
+                let maxRowW = w;
+                rows.forEach((row) => {
+                    const rw =
+                        row.reduce(
+                            (s, c) =>
+                                s + subtreeW(c, nodes, rootId, collapsedIds),
+                            0,
+                        ) +
+                        HGAP * (row.length - 1);
+                    maxRowW = Math.max(maxRowW, rw);
+                });
+                return maxRowW + aExtra;
+            }
+
+            // Total vertical height of a subtree (from node top to bottom of deepest descendant)
+            function subtreeH(id, nodes, rootId, collapsedIds = {}) {
+                const node = nodes[id];
+                if (!node) return NH;
+                const { h } = getNodeDims(node);
+
+                if (collapsedIds[id]) return h; // collapsed: treat as leaf
+
+                const kids = normalKids(node, nodes);
+                if (!kids.length) return h;
+                const rows = rowsFor(id, kids, rootId);
+                let extra = VGAP;
+                rows.forEach((row, ri) => {
+                    const maxKidH = Math.max(
+                        ...row.map((c) =>
+                            subtreeH(c, nodes, rootId, collapsedIds),
+                        ),
+                    );
+                    extra += maxKidH;
+                    if (ri < rows.length - 1) extra += ROW_VGAP;
+                });
+                return h + extra;
+            }
+
+            // ── LAYOUT ENGINE ───────────────────────────────────────────────────────────
+            function computeLayout(nodes, rootId, collapsedIds = {}) {
+                const positions = {};
+
+                function place(id, cx, y) {
+                    const node = nodes[id];
+                    if (!node) return;
+                    const { w, h } = getNodeDims(node);
+                    positions[id] = { x: cx - w / 2, y, w, h, cx };
+
+                    // Place assistants to the right of this node, stacked vertically
+                    const assts = asstKids(node, nodes);
+                    assts.forEach((aid, i) => {
+                        const an = nodes[aid];
+                        const { w: aw, h: ah } = getNodeDims(an);
+                        const ax = cx + w / 2 + ASST_HGAP + aw / 2;
+                        const ay = y + Math.round(h * 0.25) + i * (ah + 10);
+                        positions[aid] = {
+                            x: ax - aw / 2,
+                            y: ay,
+                            w: aw,
+                            h: ah,
+                            cx: ax,
+                            asst: true,
+                            parentId: id,
+                        };
+                    });
+
+                    // Place normal children in rows (root's children always in one row; skip if collapsed)
+                    const kids = normalKids(node, nodes);
+                    if (!kids.length || collapsedIds[id]) return;
+                    const rows = rowsFor(id, kids, rootId);
+
+                    let curY = y + h + VGAP;
+                    rows.forEach((row, ri) => {
+                        const sws = row.map((c) =>
+                            subtreeW(c, nodes, rootId, collapsedIds),
+                        );
+                        const totalW =
+                            sws.reduce((a, b) => a + b, 0) +
+                            HGAP * (row.length - 1);
+                        let sx = cx - totalW / 2;
+                        row.forEach((cid, ci) => {
+                            place(cid, sx + sws[ci] / 2, curY);
+                            sx += sws[ci] + HGAP;
+                        });
+                        if (ri < rows.length - 1) {
+                            const maxKidH = Math.max(
+                                ...row.map((c) =>
+                                    subtreeH(c, nodes, rootId, collapsedIds),
+                                ),
+                            );
+                            curY += maxKidH + ROW_VGAP;
+                        }
+                    });
+                }
+
+                place(rootId, 0, 0);
+                return positions;
+            }
+
+            function getBounds(positions) {
+                let x0 = Infinity,
+                    y0 = Infinity,
+                    x1 = -Infinity,
+                    y1 = -Infinity;
+                Object.values(positions).forEach((p) => {
+                    x0 = Math.min(x0, p.x);
+                    y0 = Math.min(y0, p.y);
+                    x1 = Math.max(x1, p.x + p.w);
+                    y1 = Math.max(y1, p.y + p.h);
+                });
+                return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+            }
+
+            // ── SVG CONNECTORS ──────────────────────────────────────────────────────────
+            function Connectors({ nodes, positions, ox, oy, rootId }) {
+                const elems = [];
+
+                Object.entries(nodes).forEach(([pid, parent]) => {
+                    if (!parent.childIds?.length) return;
+                    const pp = positions[pid];
+                    if (!pp) return;
+
+                    // ── Assistant connectors: exit right side of parent, enter left side of assistant ──
+                    asstKids(parent, nodes).forEach((aid) => {
+                        const ap = positions[aid];
+                        if (!ap) return;
+                        // Start: right edge of parent, at ~40% down
+                        const sx = pp.x + pp.w + ox;
+                        const sy = pp.y + Math.round(pp.h * 0.4) + oy;
+                        // End: left edge of assistant, at its vertical centre
+                        const ex = ap.x + ox;
+                        const ey = ap.y + ap.h / 2 + oy;
+                        // Reverse-L: go vertical first so the terminal segment is horizontal (enters the side)
+                        const d = `M ${sx} ${sy} V ${ey} H ${ex}`;
+                        elems.push(
+                            h("path", {
+                                key: `${pid}-${aid}-asst`,
+                                d,
+                                fill: "none",
+                                stroke: C.borderMid,
+                                strokeWidth: 1.5,
+                                strokeDasharray: "5 3",
+                            }),
+                        );
+                    });
+
+                    // ── Regular (vertical tree) connectors ──────────────────────────────────
+                    const kids = (parent.childIds || []).filter((cid) => {
+                        const c = nodes[cid];
+                        return (
+                            c && c.seniority !== "assistant" && positions[cid]
+                        );
+                    });
+                    if (!kids.length) return;
+
+                    const rows = rowsFor(pid, kids, rootId);
+                    const px = pp.cx + ox;
+                    const pyBottom = pp.y + pp.h + oy;
+
+                    if (rows.length === 1) {
+                        // Single row — standard elbow connectors
+                        const row = rows[0];
+                        if (row.length === 1) {
+                            const cp = positions[row[0]];
+                            if (!cp) return;
+                            elems.push(
+                                h("line", {
+                                    key: `${pid}-s`,
+                                    x1: px,
+                                    y1: pyBottom,
+                                    x2: cp.cx + ox,
+                                    y2: cp.y + oy,
+                                    stroke: C.borderMid,
+                                    strokeWidth: 1.5,
+                                }),
+                            );
+                        } else {
+                            const midY = pyBottom + VGAP / 2;
+                            const cxs = row
+                                .filter((c) => positions[c])
+                                .map((c) => positions[c].cx + ox);
+                            elems.push(
+                                h("line", {
+                                    key: `${pid}-v`,
+                                    x1: px,
+                                    y1: pyBottom,
+                                    x2: px,
+                                    y2: midY,
+                                    stroke: C.borderMid,
+                                    strokeWidth: 1.5,
+                                }),
+                            );
+                            elems.push(
+                                h("line", {
+                                    key: `${pid}-h`,
+                                    x1: Math.min(...cxs),
+                                    y1: midY,
+                                    x2: Math.max(...cxs),
+                                    y2: midY,
+                                    stroke: C.borderMid,
+                                    strokeWidth: 1.5,
+                                }),
+                            );
+                            row.forEach((cid) => {
+                                const cp = positions[cid];
+                                if (cp)
+                                    elems.push(
+                                        h("line", {
+                                            key: `${pid}-${cid}`,
+                                            x1: cp.cx + ox,
+                                            y1: midY,
+                                            x2: cp.cx + ox,
+                                            y2: cp.y + oy,
+                                            stroke: C.borderMid,
+                                            strokeWidth: 1.5,
+                                        }),
+                                    );
+                            });
+                        }
+                    } else {
+                        // Multi-row — vertical spine + horizontal branch per row
+                        // Compute bar Y for each row (placed ROW_VGAP/2 above each row's nodes)
+                        const barYs = rows.map((row) => {
+                            const ys = row
+                                .filter((c) => positions[c])
+                                .map((c) => positions[c].y + oy);
+                            return Math.min(...ys) - ROW_VGAP / 2;
+                        });
+                        const spineEndY = barYs[barYs.length - 1];
+
+                        // Vertical spine from parent bottom to last bar Y
+                        elems.push(
+                            h("line", {
+                                key: `${pid}-spine`,
+                                x1: px,
+                                y1: pyBottom,
+                                x2: px,
+                                y2: spineEndY,
+                                stroke: C.borderMid,
+                                strokeWidth: 1.5,
+                            }),
+                        );
+
+                        rows.forEach((row, ri) => {
+                            const barY = barYs[ri];
+                            const cxs = row
+                                .filter((c) => positions[c])
+                                .map((c) => positions[c].cx + ox);
+                            if (!cxs.length) return;
+                            // Horizontal bar spanning from min(spine, leftmost child cx) to max(spine, rightmost child cx)
+                            const barL = Math.min(px, ...cxs);
+                            const barR = Math.max(px, ...cxs);
+                            elems.push(
+                                h("line", {
+                                    key: `${pid}-bar-${ri}`,
+                                    x1: barL,
+                                    y1: barY,
+                                    x2: barR,
+                                    y2: barY,
+                                    stroke: C.borderMid,
+                                    strokeWidth: 1.5,
+                                }),
+                            );
+                            // Vertical drops from bar to each node top
+                            row.forEach((cid) => {
+                                const cp = positions[cid];
+                                if (cp)
+                                    elems.push(
+                                        h("line", {
+                                            key: `${pid}-${cid}`,
+                                            x1: cp.cx + ox,
+                                            y1: barY,
+                                            x2: cp.cx + ox,
+                                            y2: cp.y + oy,
+                                            stroke: C.borderMid,
+                                            strokeWidth: 1.5,
+                                        }),
+                                    );
+                            });
+                        });
+                    }
+                });
+
+                return h("g", null, ...elems);
+            }
+
+            // ── TOTALS ──────────────────────────────────────────────────────────────────
+            function calcTotals(nodes) {
+                let hc = 0,
+                    fte = 0;
+                Object.values(nodes).forEach((n) => {
+                    if (n.type === "individual") {
+                        hc++;
+                        fte += +n.fte || 0;
+                    }
+                });
+                return { hc, fte };
+            }
+            function calcSubtotals(nodes, nodeId) {
+                let hc = 0,
+                    fte = 0;
+                function walk(id) {
+                    const n = nodes[id];
+                    if (!n) return;
+                    (n.childIds || []).forEach((cid) => {
+                        const c = nodes[cid];
+                        if (!c || c.type === "spacer") return;
+                        if (c.type === "individual") {
+                            hc++;
+                            fte += +c.fte || 0;
+                        }
+                        walk(cid);
+                    });
+                }
+                walk(nodeId);
+                return { hc, fte };
+            }
+
+            // ── PNG EXPORT ──────────────────────────────────────────────────────────────
+            function exportPNG(nodes, rootId, settings, colorLabels) {
+                const pos = computeLayout(nodes, rootId);
+                const bounds = getBounds(pos);
+                const SCALE = 2,
+                    LP = 60,
+                    TP = 60,
+                    RP = 60,
+                    BP = 60,
+                    LW = 240;
+                const cw = (bounds.w + LP + RP + LW) * SCALE;
+                const ch = (bounds.h + TP + BP) * SCALE;
+                const canvas = document.createElement("canvas");
+                canvas.width = cw;
+                canvas.height = ch;
+                const ctx = canvas.getContext("2d");
+                ctx.scale(SCALE, SCALE);
+                ctx.fillStyle = C.bg;
+                ctx.fillRect(0, 0, cw / SCALE, ch / SCALE);
+                const ox = -bounds.x0 + LP,
+                    oy = -bounds.y0 + TP;
+
+                // Lines
+                ctx.strokeStyle = C.borderMid;
+                ctx.lineWidth = 1.5;
+                Object.entries(nodes).forEach(([pid, parent]) => {
+                    if (!parent.childIds?.length) return;
+                    const pp = pos[pid];
+                    if (!pp) return;
+                    const kids = (parent.childIds || []).filter(
+                        (cid) =>
+                            pos[cid] && nodes[cid]?.seniority !== "assistant",
+                    );
+                    if (!kids.length) return;
+                    const rows = rowsFor(pid, kids, rootId);
+                    const px = pp.cx + ox,
+                        py = pp.y + pp.h + oy;
+                    if (rows.length === 1 && rows[0].length === 1) {
+                        const cp = pos[rows[0][0]];
+                        ctx.beginPath();
+                        ctx.moveTo(px, py);
+                        ctx.lineTo(cp.cx + ox, cp.y + oy);
+                        ctx.stroke();
+                    } else if (rows.length === 1) {
+                        const midY = py + VGAP / 2;
+                        const cxs = rows[0]
+                            .filter((c) => pos[c])
+                            .map((c) => pos[c].cx + ox);
+                        ctx.beginPath();
+                        ctx.moveTo(px, py);
+                        ctx.lineTo(px, midY);
+                        ctx.stroke();
+                        ctx.beginPath();
+                        ctx.moveTo(Math.min(...cxs), midY);
+                        ctx.lineTo(Math.max(...cxs), midY);
+                        ctx.stroke();
+                        rows[0].forEach((cid) => {
+                            const cp = pos[cid];
+                            if (cp) {
+                                ctx.beginPath();
+                                ctx.moveTo(cp.cx + ox, midY);
+                                ctx.lineTo(cp.cx + ox, cp.y + oy);
+                                ctx.stroke();
+                            }
+                        });
+                    } else {
+                        const barYs = rows.map(
+                            (row) =>
+                                Math.min(
+                                    ...row
+                                        .filter((c) => pos[c])
+                                        .map((c) => pos[c].y + oy),
+                                ) -
+                                ROW_VGAP / 2,
+                        );
+                        ctx.beginPath();
+                        ctx.moveTo(px, py);
+                        ctx.lineTo(px, barYs[barYs.length - 1]);
+                        ctx.stroke();
+                        rows.forEach((row, ri) => {
+                            const barY = barYs[ri];
+                            const cxs = row
+                                .filter((c) => pos[c])
+                                .map((c) => pos[c].cx + ox);
+                            const barL = Math.min(px, ...cxs),
+                                barR = Math.max(px, ...cxs);
+                            ctx.beginPath();
+                            ctx.moveTo(barL, barY);
+                            ctx.lineTo(barR, barY);
+                            ctx.stroke();
+                            row.forEach((cid) => {
+                                const cp = pos[cid];
+                                if (cp) {
+                                    ctx.beginPath();
+                                    ctx.moveTo(cp.cx + ox, barY);
+                                    ctx.lineTo(cp.cx + ox, cp.y + oy);
+                                    ctx.stroke();
+                                }
+                            });
+                        });
+                    }
+                });
+
+                // Nodes
+                Object.entries(pos).forEach(([id, p]) => {
+                    const node = nodes[id];
+                    if (!node || node.type === "spacer") return;
+                    const tc = teamHex(node.teamColor);
+                    const sen =
+                        SENIORITY.find((s) => s.id === node.seniority) ||
+                        SENIORITY[3];
+                    const nx = p.x + ox,
+                        ny = p.y + oy;
+                    ctx.fillStyle = C.card;
+                    ctx.fillRect(nx, ny, p.w, p.h);
+                    ctx.strokeStyle = sen.bc;
+                    ctx.lineWidth = Math.min(sen.bw, 2);
+                    ctx.setLineDash(sen.bs === "dashed" ? [4, 4] : []);
+                    ctx.strokeRect(nx + 0.5, ny + 0.5, p.w - 1, p.h - 1);
+                    ctx.setLineDash([]);
+                    ctx.fillStyle = tc;
+                    ctx.fillRect(nx, ny, 4, p.h);
+                    let ty = ny + 17;
+                    const hasName = (node.name || "").trim().length > 0;
+                    const primaryText = hasName
+                        ? node.name
+                        : node.jobTitle || "Unnamed";
+                    ctx.fillStyle = C.text;
+                    ctx.font = "700 12px sans-serif";
+                    ctx.fillText(primaryText, nx + 13, ty, p.w - 20);
+                    ty += 15;
+                    if (hasName && node.jobTitle) {
+                        ctx.fillStyle = C.textMid;
+                        ctx.font = "500 10px sans-serif";
+                        ctx.fillText(node.jobTitle, nx + 13, ty, p.w - 20);
+                        ty += 13;
+                    }
+                    ctx.fillStyle = C.textLight;
+                    ctx.font = "400 10px sans-serif";
+                    ctx.fillText(
+                        `${node.fte || 0}% FTE`,
+                        nx + 13,
+                        ty,
+                        p.w - 20,
+                    );
+                });
+
+                // Legend
+                const lx = bounds.w + LP + RP + 16;
+                ctx.fillStyle = C.card;
+                ctx.fillRect(lx, TP, LW - 24, 280);
+                ctx.fillStyle = C.textLight;
+                ctx.font = "700 9px sans-serif";
+                ctx.fillText("TEAM COLOUR", lx + 12, TP + 20);
+                TEAM_COLORS.forEach((tc, i) => {
+                    ctx.fillStyle = tc.hex;
+                    ctx.fillRect(lx + 12, TP + 30 + i * 18, 10, 10);
+                    ctx.fillStyle = C.textMid;
+                    ctx.font = "400 10px sans-serif";
+                    ctx.fillText(
+                        colorLabels && colorLabels[tc.id] != null
+                            ? colorLabels[tc.id]
+                            : tc.label,
+                        lx + 28,
+                        TP + 39 + i * 18,
+                    );
+                });
+                const sy = TP + 30 + TEAM_COLORS.length * 18 + 16;
+                ctx.fillStyle = C.textLight;
+                ctx.font = "700 9px sans-serif";
+                ctx.fillText("GRADE (BORDER)", lx + 12, sy);
+                SENIORITY.forEach((s, i) => {
+                    ctx.strokeStyle = s.bc;
+                    ctx.lineWidth = Math.min(s.bw, 2);
+                    ctx.setLineDash(s.bs === "dashed" ? [3, 3] : []);
+                    ctx.strokeRect(lx + 12, sy + 10 + i * 20, 20, 12);
+                    ctx.setLineDash([]);
+                    ctx.fillStyle = C.textMid;
+                    ctx.font = "400 9px sans-serif";
+                    ctx.fillText(s.label, lx + 38, sy + 20 + i * 20);
+                });
+
+                const link = document.createElement("a");
+                link.download = "scaffold-orgchart.png";
+                link.href = canvas.toDataURL("image/png");
+                link.click();
+            }
+
+            // ── SMALL COMPONENTS ────────────────────────────────────────────────────────
+            function Btn({
+                onClick,
+                children,
+                variant = "ghost",
+                disabled,
+                style: sx,
+            }) {
+                const [hov, setHov] = useState(false);
+                const base = {
+                    padding: "7px 13px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: 0.4,
+                    cursor: disabled ? "not-allowed" : "pointer",
+                    border: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                    opacity: disabled ? 0.4 : 1,
+                    transition: "background 0.12s",
+                    ...sx,
+                };
+                const vmap = {
+                    ghost: {
+                        background: hov ? C.bgMuted : "transparent",
+                        color: C.textMid,
+                    },
+                    muted: {
+                        background: hov ? C.borderMid : C.bgMuted,
+                        color: C.textMid,
+                    },
+                    solid: {
+                        background: hov ? C.bgMuted : C.bgSoft,
+                        color: C.text,
+                    },
+                    primary: {
+                        background: hov ? "#2577E8" : C.blue,
+                        color: "#fff",
+                    },
+                    danger: {
+                        background: hov ? "#3A1010" : "#200D0D",
+                        color: C.red,
+                    },
+                };
+                return h(
+                    "button",
+                    {
+                        onClick: disabled ? undefined : onClick,
+                        style: { ...base, ...vmap[variant] },
+                        onMouseEnter: () => setHov(true),
+                        onMouseLeave: () => setHov(false),
+                    },
+                    children,
+                );
+            }
+            function Field({ label, children }) {
+                return h(
+                    "div",
+                    { style: { marginBottom: 13 } },
+                    h(
+                        "div",
+                        {
+                            style: {
+                                fontSize: 9,
+                                fontWeight: 700,
+                                letterSpacing: 0.9,
+                                textTransform: "uppercase",
+                                color: C.textLight,
+                                marginBottom: 5,
+                            },
+                        },
+                        label,
+                    ),
+                    children,
+                );
+            }
+            function TxtInput({ value, onChange, placeholder, multi }) {
+                return h(multi ? "textarea" : "input", {
+                    value,
+                    onChange,
+                    placeholder,
+                    rows: multi ? 3 : undefined,
+                    style: {
+                        width: "100%",
+                        padding: "8px 11px",
+                        background: C.bgSoft,
+                        border: `1px solid ${C.border}`,
+                        color: C.text,
+                        fontSize: 12,
+                        fontFamily: "inherit",
+                        resize: multi ? "vertical" : "none",
+                        lineHeight: 1.5,
+                    },
+                    onFocus: (e) => (e.target.style.borderColor = C.blue),
+                    onBlur: (e) => (e.target.style.borderColor = C.border),
+                });
+            }
+
+            // ── DELETE MODAL ─────────────────────────────────────────────────────────────
+            function DeleteModal({
+                node,
+                hasChildren,
+                onPromote,
+                onDeleteAll,
+                onCancel,
+            }) {
+                return h(
+                    "div",
+                    {
+                        style: {
+                            position: "fixed",
+                            inset: 0,
+                            background: "rgba(0,0,0,0.75)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            zIndex: 999,
+                        },
+                        onClick: onCancel,
+                    },
+                    h(
+                        "div",
+                        {
+                            style: {
+                                background: C.card,
+                                border: `1px solid ${C.borderMid}`,
+                                padding: 28,
+                                width: 380,
+                                maxWidth: "90vw",
+                            },
+                            onClick: (e) => e.stopPropagation(),
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 16,
+                                    fontWeight: 800,
+                                    color: C.text,
+                                    marginBottom: 8,
+                                },
+                            },
+                            "Delete node",
+                        ),
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 12,
+                                    color: C.textMid,
+                                    marginBottom: 22,
+                                    lineHeight: 1.75,
+                                },
+                            },
+                            hasChildren
+                                ? `"${node.name || "This node"}" has child nodes. What would you like to do with them?`
+                                : `Delete "${node.name || "this node"}"? This cannot be undone.`,
+                        ),
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    display: "flex",
+                                    gap: 7,
+                                    flexWrap: "wrap",
+                                },
+                            },
+                            hasChildren &&
+                                h(
+                                    Btn,
+                                    { onClick: onPromote, variant: "solid" },
+                                    "Delete & promote children",
+                                ),
+                            h(
+                                Btn,
+                                { onClick: onDeleteAll, variant: "danger" },
+                                hasChildren ? "Delete entire branch" : "Delete",
+                            ),
+                            h(
+                                Btn,
+                                { onClick: onCancel, variant: "ghost" },
+                                "Cancel",
+                            ),
+                        ),
+                    ),
+                );
+            }
+
+            // ── NODE CARD ────────────────────────────────────────────────────────────────
+            function NodeCard({
+                node,
+                selected,
+                settings,
+                subtotals,
+                onClick,
+                collapsed,
+                hasChildren,
+                onToggleCollapse,
+            }) {
+                const [descOpen, setDescOpen] = useState(false);
+                const tc = teamHex(node.teamColor);
+                const border = senStyle(node.seniority);
+                const isTeam = node.type === "team";
+
+                // Name/title display logic: if name is blank, promote jobTitle as primary heading
+                const hasName = (node.name || "").trim().length > 0;
+                const hasTitle = (node.jobTitle || "").trim().length > 0;
+                const primaryLabel = hasName
+                    ? settings.showName
+                        ? node.name
+                        : null
+                    : hasTitle
+                      ? node.jobTitle
+                      : settings.showName
+                        ? null
+                        : null;
+                const emptyLabel = !hasName && !hasTitle;
+                const showSecondaryTitle =
+                    hasName && settings.showTitle && hasTitle;
+                const sub = subtotals && isTeam ? subtotals : null;
+
+                return h(
+                    "div",
+                    {
+                        onClick,
+                        style: {
+                            border,
+                            background: isTeam ? tc + "55" : C.card,
+                            position: "relative",
+                            overflow: "hidden",
+                            cursor: "pointer",
+                            userSelect: "none",
+                            outline: selected
+                                ? `2px solid ${C.blue}`
+                                : "2px solid transparent",
+                            outlineOffset: 2,
+                            transition: "outline-color 0.12s",
+                            minHeight: getNodeDims(node).h,
+                        },
+                    },
+                    h("div", {
+                        style: {
+                            position: "absolute",
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: 3,
+                            background: tc,
+                        },
+                    }),
+                    h(
+                        "div",
+                        { style: { padding: "7px 7px 5px 10px" } },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: 4,
+                                    marginBottom: 2,
+                                },
+                            },
+                            (primaryLabel || emptyLabel) &&
+                                h(
+                                    "div",
+                                    {
+                                        style: {
+                                            fontSize: 11,
+                                            fontWeight: 700,
+                                            color: C.text,
+                                            lineHeight: 1.3,
+                                            flex: 1,
+                                            minWidth: 0,
+                                        },
+                                    },
+                                    primaryLabel ||
+                                        h(
+                                            "span",
+                                            {
+                                                style: {
+                                                    color: C.textLight,
+                                                    fontWeight: 400,
+                                                    fontStyle: "italic",
+                                                },
+                                            },
+                                            "Unnamed",
+                                        ),
+                                ),
+                            h(
+                                "span",
+                                {
+                                    style: {
+                                        fontSize: 7,
+                                        fontWeight: 700,
+                                        letterSpacing: 0.7,
+                                        textTransform: "uppercase",
+                                        color: isTeam ? C.gold : C.textLight,
+                                        background: "rgba(0,0,0,0.22)",
+                                        padding: "2px 4px",
+                                        flexShrink: 0,
+                                        marginTop: 1,
+                                    },
+                                },
+                                isTeam ? "Team" : "Ind",
+                            ),
+                        ),
+                        showSecondaryTitle &&
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 9,
+                                        color: C.textMid,
+                                        lineHeight: 1.35,
+                                        marginBottom: 2,
+                                    },
+                                },
+                                node.jobTitle,
+                            ),
+                        settings.showFte &&
+                            +(node.fte ?? 100) < 100 &&
+                            h(
+                                "div",
+                                { style: { fontSize: 8, color: C.textLight } },
+                                `${node.fte}% FTE`,
+                            ),
+                        sub &&
+                            settings.showSubtotals &&
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 8,
+                                        color: C.textLight,
+                                        marginTop: 3,
+                                        paddingTop: 3,
+                                        borderTop: `1px solid rgba(255,255,255,0.08)`,
+                                    },
+                                },
+                                `${sub.hc} ${sub.hc === 1 ? "member" : "members"} · ${(sub.fte / 100).toFixed(1)} FTE`,
+                            ),
+                        settings.showDescription &&
+                            node.description &&
+                            h(
+                                "div",
+                                { style: { marginTop: 4 } },
+                                h(
+                                    "button",
+                                    {
+                                        onClick: (e) => {
+                                            e.stopPropagation();
+                                            setDescOpen((v) => !v);
+                                        },
+                                        style: {
+                                            fontSize: 7,
+                                            fontWeight: 700,
+                                            letterSpacing: 0.6,
+                                            textTransform: "uppercase",
+                                            color: C.textLight,
+                                            background: "rgba(0,0,0,0.2)",
+                                            border: "none",
+                                            padding: "2px 5px",
+                                            cursor: "pointer",
+                                        },
+                                    },
+                                    descOpen ? "▴ Notes" : "▾ Notes",
+                                ),
+                                descOpen &&
+                                    h(
+                                        "div",
+                                        {
+                                            style: {
+                                                fontSize: 9,
+                                                color: C.textMid,
+                                                marginTop: 3,
+                                                lineHeight: 1.6,
+                                                background: "rgba(0,0,0,0.2)",
+                                                padding: "4px 6px",
+                                            },
+                                        },
+                                        node.description,
+                                    ),
+                            ),
+                        hasChildren &&
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        marginTop: 4,
+                                        display: "flex",
+                                        justifyContent: "center",
+                                    },
+                                },
+                                h(
+                                    "button",
+                                    {
+                                        onClick: onToggleCollapse,
+                                        title: collapsed
+                                            ? "Expand children"
+                                            : "Collapse children",
+                                        style: {
+                                            background: "rgba(0,0,0,0.18)",
+                                            border: `1px solid rgba(255,255,255,0.08)`,
+                                            borderRadius: 3,
+                                            cursor: "pointer",
+                                            color: C.textMid,
+                                            padding: "2px 10px",
+                                            lineHeight: 1,
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                        },
+                                    },
+                                    collapsed
+                                        ? h(
+                                              "svg",
+                                              {
+                                                  width: 12,
+                                                  height: 12,
+                                                  viewBox: "0 0 12 12",
+                                                  fill: "none",
+                                              },
+                                              h("polyline", {
+                                                  points: "3,4 6,8 9,4",
+                                                  stroke: "currentColor",
+                                                  strokeWidth: 1.8,
+                                                  strokeLinecap: "round",
+                                                  strokeLinejoin: "round",
+                                                  transform: "rotate(-90 6 6)",
+                                              }),
+                                          )
+                                        : h(
+                                              "svg",
+                                              {
+                                                  width: 12,
+                                                  height: 12,
+                                                  viewBox: "0 0 12 12",
+                                                  fill: "none",
+                                              },
+                                              h("polyline", {
+                                                  points: "3,4 6,8 9,4",
+                                                  stroke: "currentColor",
+                                                  strokeWidth: 1.8,
+                                                  strokeLinecap: "round",
+                                                  strokeLinejoin: "round",
+                                              }),
+                                          ),
+                                ),
+                            ),
+                    ),
+                );
+            }
+
+            // ── SPACER CARD ──────────────────────────────────────────────────────────────
+            function SpacerCard({ selected, onClick }) {
+                return h(
+                    "div",
+                    {
+                        onClick,
+                        style: {
+                            width: SW,
+                            height: NH,
+                            border: `1px dashed ${selected ? C.blue : C.border}`,
+                            background: "transparent",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            outline: selected ? `2px solid ${C.blue}` : "none",
+                            outlineOffset: 2,
+                        },
+                    },
+                    h(
+                        "span",
+                        {
+                            style: {
+                                fontSize: 8,
+                                fontWeight: 700,
+                                letterSpacing: 0.8,
+                                textTransform: "uppercase",
+                                color: C.border,
+                            },
+                        },
+                        "Gap",
+                    ),
+                );
+            }
+
+            // ── EDIT PANEL ───────────────────────────────────────────────────────────────
+            function EditPanel({
+                node,
+                nodes,
+                colorLabels,
+                onUpdate,
+                onClose,
+                onAddAbove,
+                onAddChild,
+                onAddSibling,
+                onAddSpacer,
+                onDelete,
+            }) {
+                if (!node) return null;
+
+                // Spacer: show minimal panel
+                if (node.type === "spacer") {
+                    return h(
+                        "div",
+                        {
+                            style: {
+                                width: 272,
+                                flexShrink: 0,
+                                background: C.card,
+                                borderLeft: `1px solid ${C.border}`,
+                                display: "flex",
+                                flexDirection: "column",
+                                height: "100%",
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    padding: "13px 16px",
+                                    borderBottom: `1px solid ${C.border}`,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                },
+                            },
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 9,
+                                        fontWeight: 700,
+                                        letterSpacing: 0.9,
+                                        textTransform: "uppercase",
+                                        color: C.textLight,
+                                    },
+                                },
+                                "Spacer / Gap",
+                            ),
+                            h(
+                                "button",
+                                {
+                                    onClick: onClose,
+                                    style: {
+                                        background: "none",
+                                        border: "none",
+                                        color: C.textLight,
+                                        cursor: "pointer",
+                                        fontSize: 15,
+                                        padding: "2px 4px",
+                                    },
+                                },
+                                "✕",
+                            ),
+                        ),
+                        h(
+                            "div",
+                            { style: { padding: 16, flex: 1 } },
+                            h(
+                                "p",
+                                {
+                                    style: {
+                                        fontSize: 11,
+                                        color: C.textMid,
+                                        lineHeight: 1.7,
+                                    },
+                                },
+                                "This is a visual spacer — it creates a horizontal gap between nodes at the same level. It has no data.",
+                            ),
+                        ),
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    padding: 12,
+                                    borderTop: `1px solid ${C.border}`,
+                                },
+                            },
+                            h(
+                                Btn,
+                                {
+                                    onClick: onDelete,
+                                    variant: "danger",
+                                    style: { width: "100%" },
+                                },
+                                "✕ Remove Spacer",
+                            ),
+                        ),
+                    );
+                }
+
+                const isRoot = !Object.values(nodes).some((n) =>
+                    n.childIds?.includes(node.id),
+                );
+                const canAddSibling = !isRoot;
+                function upd(field, value) {
+                    onUpdate(node.id, { [field]: value });
+                }
+
+                return h(
+                    "div",
+                    {
+                        style: {
+                            width: 272,
+                            flexShrink: 0,
+                            background: C.card,
+                            borderLeft: `1px solid ${C.border}`,
+                            display: "flex",
+                            flexDirection: "column",
+                            height: "100%",
+                        },
+                    },
+                    h(
+                        "div",
+                        {
+                            style: {
+                                padding: "13px 16px",
+                                borderBottom: `1px solid ${C.border}`,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                flexShrink: 0,
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    letterSpacing: 0.9,
+                                    textTransform: "uppercase",
+                                    color: C.textLight,
+                                },
+                            },
+                            "Edit Node",
+                        ),
+                        h(
+                            "button",
+                            {
+                                onClick: onClose,
+                                style: {
+                                    background: "none",
+                                    border: "none",
+                                    color: C.textLight,
+                                    cursor: "pointer",
+                                    fontSize: 15,
+                                    lineHeight: 1,
+                                    padding: "2px 4px",
+                                },
+                            },
+                            "✕",
+                        ),
+                    ),
+                    h(
+                        "div",
+                        { style: { flex: 1, overflowY: "auto", padding: 16 } },
+                        h(
+                            Field,
+                            { label: "Type" },
+                            h(
+                                "div",
+                                { style: { display: "flex", gap: 5 } },
+                                ["individual", "team"].map((t) =>
+                                    h(
+                                        "button",
+                                        {
+                                            key: t,
+                                            onClick: () => upd("type", t),
+                                            style: {
+                                                flex: 1,
+                                                padding: "6px 0",
+                                                fontSize: 10,
+                                                fontWeight: 700,
+                                                textTransform: "uppercase",
+                                                letterSpacing: 0.5,
+                                                background:
+                                                    node.type === t
+                                                        ? C.bgMuted
+                                                        : "transparent",
+                                                border: `1px solid ${node.type === t ? C.borderMid : C.border}`,
+                                                color:
+                                                    node.type === t
+                                                        ? C.text
+                                                        : C.textLight,
+                                                cursor: "pointer",
+                                            },
+                                        },
+                                        t === "individual"
+                                            ? "Individual"
+                                            : "Team",
+                                    ),
+                                ),
+                            ),
+                        ),
+                        h(
+                            Field,
+                            { label: "Name" },
+                            h(TxtInput, {
+                                value: node.name,
+                                onChange: (e) => upd("name", e.target.value),
+                                placeholder: "Full name or team",
+                            }),
+                        ),
+                        h(
+                            Field,
+                            { label: "Job Title" },
+                            h(TxtInput, {
+                                value: node.jobTitle,
+                                onChange: (e) =>
+                                    upd("jobTitle", e.target.value),
+                                placeholder: "Role or function",
+                            }),
+                        ),
+                        h(
+                            Field,
+                            { label: "FTE %" },
+                            h(TxtInput, {
+                                value: String(node.fte ?? 100),
+                                onChange: (e) => upd("fte", e.target.value),
+                                placeholder: "100",
+                            }),
+                        ),
+                        h(
+                            Field,
+                            { label: "Seniority / Grade" },
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 3,
+                                    },
+                                },
+                                SENIORITY.map((s) =>
+                                    h(
+                                        "button",
+                                        {
+                                            key: s.id,
+                                            onClick: () =>
+                                                upd("seniority", s.id),
+                                            style: {
+                                                padding: "7px 10px",
+                                                textAlign: "left",
+                                                fontSize: 11,
+                                                fontWeight: 600,
+                                                background:
+                                                    node.seniority === s.id
+                                                        ? C.bgMuted
+                                                        : "transparent",
+                                                border: `1px solid ${node.seniority === s.id ? C.borderMid : C.border}`,
+                                                borderLeft:
+                                                    node.seniority === s.id
+                                                        ? `3px solid ${C.blue}`
+                                                        : `1px solid ${C.border}`,
+                                                color:
+                                                    node.seniority === s.id
+                                                        ? C.text
+                                                        : C.textLight,
+                                                cursor: "pointer",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                gap: 8,
+                                            },
+                                        },
+                                        h("span", {
+                                            style: {
+                                                display: "inline-block",
+                                                width: 20,
+                                                height: 10,
+                                                border: `${s.bw}px ${s.bs} ${s.bc}`,
+                                                flexShrink: 0,
+                                            },
+                                        }),
+                                        s.label,
+                                    ),
+                                ),
+                            ),
+                        ),
+                        h(
+                            Field,
+                            { label: "Team Colour" },
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        display: "flex",
+                                        flexWrap: "wrap",
+                                        gap: 6,
+                                    },
+                                },
+                                TEAM_COLORS.map((tc) =>
+                                    h("button", {
+                                        key: tc.id,
+                                        onClick: () => upd("teamColor", tc.id),
+                                        title:
+                                            colorLabels &&
+                                            colorLabels[tc.id] != null
+                                                ? colorLabels[tc.id]
+                                                : tc.label,
+                                        style: {
+                                            width: 24,
+                                            height: 24,
+                                            background: tc.hex,
+                                            border: "none",
+                                            cursor: "pointer",
+                                            outline:
+                                                node.teamColor === tc.id
+                                                    ? `2px solid ${C.text}`
+                                                    : "2px solid transparent",
+                                            outlineOffset: 2,
+                                        },
+                                    }),
+                                ),
+                            ),
+                        ),
+                        h(
+                            Field,
+                            { label: "Notes / Description" },
+                            h(TxtInput, {
+                                value: node.description,
+                                onChange: (e) =>
+                                    upd("description", e.target.value),
+                                placeholder: "Optional notes…",
+                                multi: true,
+                            }),
+                        ),
+                    ),
+                    h(
+                        "div",
+                        {
+                            style: {
+                                padding: 12,
+                                borderTop: `1px solid ${C.border}`,
+                                flexShrink: 0,
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 5,
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 8,
+                                    fontWeight: 700,
+                                    letterSpacing: 0.8,
+                                    textTransform: "uppercase",
+                                    color: C.textLight,
+                                    marginBottom: 2,
+                                },
+                            },
+                            "Add",
+                        ),
+                        h(
+                            "div",
+                            { style: { display: "flex", gap: 5 } },
+                            h(
+                                Btn,
+                                {
+                                    onClick: onAddAbove,
+                                    variant: "solid",
+                                    style: { flex: 1 },
+                                },
+                                "↑ Above",
+                            ),
+                            h(
+                                Btn,
+                                {
+                                    onClick: onAddChild,
+                                    variant: "solid",
+                                    style: { flex: 1 },
+                                },
+                                "↓ Child",
+                            ),
+                            h(
+                                Btn,
+                                {
+                                    onClick: onAddSibling,
+                                    variant: "solid",
+                                    style: { flex: 1 },
+                                    disabled: !canAddSibling,
+                                },
+                                "→ Sibling",
+                            ),
+                        ),
+                        h(
+                            Btn,
+                            {
+                                onClick: onAddSpacer,
+                                variant: "muted",
+                                style: { width: "100%" },
+                                disabled: !canAddSibling,
+                            },
+                            "⋯ Insert Spacer",
+                        ),
+                        h(
+                            "div",
+                            { style: { marginTop: 3 } },
+                            h(
+                                Btn,
+                                {
+                                    onClick: onDelete,
+                                    variant: "danger",
+                                    style: { width: "100%" },
+                                },
+                                "✕ Delete Node",
+                            ),
+                        ),
+                    ),
+                );
+            }
+
+            // ── TOOLBAR ──────────────────────────────────────────────────────────────────
+            function Toolbar({
+                settings,
+                onToggle,
+                onSave,
+                onLoad,
+                onExportPNG,
+                fileRef,
+            }) {
+                const fields = [
+                    { key: "showName", label: "Name" },
+                    { key: "showTitle", label: "Title" },
+                    { key: "showFte", label: "FTE" },
+                    { key: "showSeniority", label: "Grade" },
+                    { key: "showDescription", label: "Notes" },
+                    { key: "showSubtotals", label: "Subtotals" },
+                ];
+                return h(
+                    "div",
+                    {
+                        style: {
+                            height: 42,
+                            borderBottom: `1px solid ${C.border}`,
+                            display: "flex",
+                            alignItems: "center",
+                            padding: "0 14px",
+                            background: C.bgSoft,
+                            flexShrink: 0,
+                            gap: 8,
+                        },
+                    },
+                    h(
+                        "div",
+                        {
+                            style: {
+                                fontSize: 8,
+                                fontWeight: 700,
+                                letterSpacing: 0.8,
+                                textTransform: "uppercase",
+                                color: C.textLight,
+                            },
+                        },
+                        "Show",
+                    ),
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: 2, flex: 1 } },
+                        fields.map((f) =>
+                            h(
+                                "button",
+                                {
+                                    key: f.key,
+                                    onClick: () => onToggle(f.key),
+                                    style: {
+                                        padding: "4px 10px",
+                                        fontSize: 10,
+                                        fontWeight: 700,
+                                        background: settings[f.key]
+                                            ? C.bgMuted
+                                            : "transparent",
+                                        border: `1px solid ${settings[f.key] ? C.borderMid : "transparent"}`,
+                                        color: settings[f.key]
+                                            ? C.text
+                                            : C.textLight,
+                                        cursor: "pointer",
+                                    },
+                                },
+                                f.label,
+                            ),
+                        ),
+                    ),
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: 4 } },
+                        h(Btn, { onClick: onSave, variant: "muted" }, "↓ Save"),
+                        h(
+                            Btn,
+                            {
+                                onClick: () => fileRef.current?.click(),
+                                variant: "muted",
+                            },
+                            "↑ Load",
+                        ),
+                        h(
+                            Btn,
+                            { onClick: onExportPNG, variant: "muted" },
+                            "⤓ PNG",
+                        ),
+                    ),
+                    h("input", {
+                        ref: fileRef,
+                        type: "file",
+                        accept: ".json",
+                        style: { display: "none" },
+                        onChange: onLoad,
+                    }),
+                );
+            }
+
+            // ── LEGEND ───────────────────────────────────────────────────────────────────
+            function Legend({
+                settings,
+                nodes,
+                colorLabels,
+                onUpdateColorLabel,
+            }) {
+                const [editing, setEditing] = useState(false);
+                const usedColors = TEAM_COLORS.filter((tc) =>
+                    Object.values(nodes).some((n) => n.teamColor === tc.id),
+                );
+                const showColours = usedColors.length > 0;
+                const showGrade = settings.showSeniority;
+                if (!showColours && !showGrade) return null;
+                return h(
+                    "div",
+                    {
+                        style: {
+                            position: "absolute",
+                            bottom: 16,
+                            left: 16,
+                            background: C.card,
+                            border: `1px solid ${C.border}`,
+                            padding: "12px 14px",
+                            zIndex: 10,
+                            display: "flex",
+                            gap: 20,
+                            pointerEvents: editing ? "auto" : "none",
+                        },
+                    },
+                    showColours &&
+                        h(
+                            "div",
+                            null,
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 8,
+                                        marginBottom: 7,
+                                    },
+                                },
+                                h(
+                                    "div",
+                                    {
+                                        style: {
+                                            fontSize: 8,
+                                            fontWeight: 700,
+                                            letterSpacing: 0.8,
+                                            textTransform: "uppercase",
+                                            color: C.textLight,
+                                        },
+                                    },
+                                    "Team (Colour)",
+                                ),
+                                h(
+                                    "button",
+                                    {
+                                        onClick: () => setEditing((e) => !e),
+                                        title: editing
+                                            ? "Done"
+                                            : "Edit colour labels",
+                                        style: {
+                                            background: "none",
+                                            border: "none",
+                                            cursor: "pointer",
+                                            color: editing
+                                                ? C.text
+                                                : C.textLight,
+                                            padding: "0 2px",
+                                            pointerEvents: "auto",
+                                            fontSize: 10,
+                                            lineHeight: 1,
+                                        },
+                                    },
+                                    editing ? "✓" : "✎",
+                                ),
+                            ),
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: editing ? 5 : 3,
+                                    },
+                                },
+                                usedColors.map((tc) =>
+                                    h(
+                                        "div",
+                                        {
+                                            key: tc.id,
+                                            style: {
+                                                display: "flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                            },
+                                        },
+                                        h("div", {
+                                            style: {
+                                                width: 7,
+                                                height: 7,
+                                                background: tc.hex,
+                                                flexShrink: 0,
+                                                marginTop: editing ? 0 : 1,
+                                            },
+                                        }),
+                                        editing
+                                            ? h("input", {
+                                                  value:
+                                                      colorLabels &&
+                                                      colorLabels[tc.id] != null
+                                                          ? colorLabels[tc.id]
+                                                          : tc.label,
+                                                  onChange: (e) =>
+                                                      onUpdateColorLabel(
+                                                          tc.id,
+                                                          e.target.value,
+                                                      ),
+                                                  style: {
+                                                      width: 110,
+                                                      fontSize: 9,
+                                                      background: C.bgSoft,
+                                                      border: `1px solid ${C.border}`,
+                                                      color: C.text,
+                                                      padding: "2px 5px",
+                                                      fontFamily: "inherit",
+                                                  },
+                                                  onFocus: (e) =>
+                                                      (e.target.style.borderColor =
+                                                          C.blue),
+                                                  onBlur: (e) =>
+                                                      (e.target.style.borderColor =
+                                                          C.border),
+                                              })
+                                            : h(
+                                                  "span",
+                                                  {
+                                                      style: {
+                                                          fontSize: 9,
+                                                          color: C.textMid,
+                                                      },
+                                                  },
+                                                  colorLabels &&
+                                                      colorLabels[tc.id] != null
+                                                      ? colorLabels[tc.id]
+                                                      : tc.label,
+                                              ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    showGrade &&
+                        h(
+                            "div",
+                            null,
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 8,
+                                        fontWeight: 700,
+                                        letterSpacing: 0.8,
+                                        textTransform: "uppercase",
+                                        color: C.textLight,
+                                        marginBottom: 7,
+                                    },
+                                },
+                                "Grade (Border)",
+                            ),
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 5,
+                                    },
+                                },
+                                SENIORITY.map((s) =>
+                                    h(
+                                        "div",
+                                        {
+                                            key: s.id,
+                                            style: {
+                                                display: "flex",
+                                                alignItems: "center",
+                                                gap: 8,
+                                            },
+                                        },
+                                        h("div", {
+                                            style: {
+                                                width: 22,
+                                                height: 11,
+                                                border: `${s.bw}px ${s.bs} ${s.bc}`,
+                                                flexShrink: 0,
+                                            },
+                                        }),
+                                        h(
+                                            "span",
+                                            {
+                                                style: {
+                                                    fontSize: 9,
+                                                    color: C.textMid,
+                                                },
+                                            },
+                                            s.label,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                );
+            }
+
+            // ── TOTALS BOX ───────────────────────────────────────────────────────────────
+            function TotalsBox({ nodes }) {
+                const { hc, fte } = calcTotals(nodes);
+                return h(
+                    "div",
+                    {
+                        style: {
+                            position: "absolute",
+                            bottom: 16,
+                            right: 16,
+                            background: C.card,
+                            border: `1px solid ${C.border}`,
+                            padding: "10px 16px",
+                            zIndex: 10,
+                            pointerEvents: "none",
+                        },
+                    },
+                    h(
+                        "div",
+                        {
+                            style: {
+                                fontSize: 8,
+                                fontWeight: 700,
+                                letterSpacing: 0.8,
+                                textTransform: "uppercase",
+                                color: C.textLight,
+                                marginBottom: 8,
+                            },
+                        },
+                        "Chart Totals",
+                    ),
+                    h(
+                        "div",
+                        { style: { display: "flex", gap: 18 } },
+                        h(
+                            "div",
+                            null,
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 20,
+                                        fontWeight: 800,
+                                        color: C.text,
+                                        lineHeight: 1,
+                                    },
+                                },
+                                hc,
+                            ),
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 8,
+                                        color: C.textLight,
+                                        marginTop: 2,
+                                    },
+                                },
+                                "Headcount",
+                            ),
+                        ),
+                        h(
+                            "div",
+                            null,
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 20,
+                                        fontWeight: 800,
+                                        color: C.text,
+                                        lineHeight: 1,
+                                    },
+                                },
+                                (fte / 100).toFixed(1),
+                            ),
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 8,
+                                        color: C.textLight,
+                                        marginTop: 2,
+                                    },
+                                },
+                                "Total FTE",
+                            ),
+                        ),
+                    ),
+                );
+            }
+
+            // ── CHART CANVAS ─────────────────────────────────────────────────────────────
+            function ChartCanvas({
+                nodes,
+                rootId,
+                selectedId,
+                settings,
+                onSelectNode,
+                collapsedIds,
+                onToggleCollapse,
+            }) {
+                const positions = useMemo(
+                    () => computeLayout(nodes, rootId, collapsedIds),
+                    [nodes, rootId, collapsedIds],
+                );
+                const bounds = useMemo(() => getBounds(positions), [positions]);
+                const canvasW = Math.max(bounds.w + PAD * 2, 900);
+                const canvasH = Math.max(bounds.h + PAD * 2, 600);
+                const ox = -bounds.x0 + PAD;
+                const oy = -bounds.y0 + PAD;
+
+                return h(
+                    "div",
+                    {
+                        style: {
+                            position: "relative",
+                            width: canvasW,
+                            height: canvasH,
+                        },
+                        onClick: (e) => {
+                            if (e.target === e.currentTarget)
+                                onSelectNode(null);
+                        },
+                    },
+                    h(
+                        "svg",
+                        {
+                            style: {
+                                position: "absolute",
+                                inset: 0,
+                                pointerEvents: "none",
+                            },
+                            width: canvasW,
+                            height: canvasH,
+                        },
+                        h(Connectors, { nodes, positions, ox, oy, rootId }),
+                    ),
+                    Object.entries(positions).map(([id, p]) => {
+                        const node = nodes[id];
+                        if (!node) return null;
+                        const sub =
+                            settings.showSubtotals && node.type === "team"
+                                ? calcSubtotals(nodes, id)
+                                : null;
+                        return h(
+                            "div",
+                            {
+                                key: id,
+                                style: {
+                                    position: "absolute",
+                                    left: p.x + ox,
+                                    top: p.y + oy,
+                                    width: p.w,
+                                },
+                            },
+                            node.type === "spacer"
+                                ? h(SpacerCard, {
+                                      selected: selectedId === id,
+                                      onClick: (e) => {
+                                          e.stopPropagation();
+                                          onSelectNode(id);
+                                      },
+                                  })
+                                : h(NodeCard, {
+                                      node,
+                                      selected: selectedId === id,
+                                      settings,
+                                      subtotals: sub,
+                                      onClick: (e) => {
+                                          e.stopPropagation();
+                                          onSelectNode(id);
+                                      },
+                                      collapsed: !!(
+                                          collapsedIds && collapsedIds[id]
+                                      ),
+                                      hasChildren:
+                                          normalKids(node, nodes).length > 0,
+                                      onToggleCollapse: (e) => {
+                                          e.stopPropagation();
+                                          onToggleCollapse(id);
+                                      },
+                                  }),
+                        );
+                    }),
+                );
+            }
+
+            // ── APP ───────────────────────────────────────────────────────────────────────
+            const INIT_ID = uid();
+
+            function App() {
+                const [state, setState] = useState({
+                    nodes: { [INIT_ID]: makeNode({ id: INIT_ID }) },
+                    rootId: INIT_ID,
+                    selectedId: null,
+                    settings: {
+                        showName: true,
+                        showTitle: true,
+                        showFte: true,
+                        showSeniority: true,
+                        showDescription: true,
+                        showSubtotals: true,
+                    },
+                    deleteModal: null,
+                    colorLabels: Object.fromEntries(
+                        TEAM_COLORS.map((tc) => [tc.id, tc.label]),
+                    ),
+                    collapsedIds: {},
+                });
+                const fileRef = useRef();
+                const {
+                    nodes,
+                    rootId,
+                    selectedId,
+                    settings,
+                    deleteModal,
+                    colorLabels,
+                    collapsedIds,
+                } = state;
+                const selectedNode = selectedId ? nodes[selectedId] : null;
+
+                function patch(fn) {
+                    setState((s) => ({ ...s, ...fn(s) }));
+                }
+
+                function updateNode(id, changes) {
+                    patch((s) => ({
+                        nodes: {
+                            ...s.nodes,
+                            [id]: { ...s.nodes[id], ...changes },
+                        },
+                    }));
+                }
+
+                function updateColorLabel(colorId, label) {
+                    patch((s) => ({
+                        colorLabels: { ...s.colorLabels, [colorId]: label },
+                    }));
+                }
+
+                function toggleCollapse(id) {
+                    patch((s) => ({
+                        collapsedIds: {
+                            ...s.collapsedIds,
+                            [id]: !s.collapsedIds[id],
+                        },
+                    }));
+                }
+
+                function addChild() {
+                    if (!selectedId) return;
+                    const nn = makeNode();
+                    patch((s) => ({
+                        nodes: {
+                            ...s.nodes,
+                            [nn.id]: nn,
+                            [selectedId]: {
+                                ...s.nodes[selectedId],
+                                childIds: [
+                                    ...(s.nodes[selectedId].childIds || []),
+                                    nn.id,
+                                ],
+                            },
+                        },
+                        selectedId: nn.id,
+                    }));
+                }
+
+                function addAbove() {
+                    if (!selectedId) return;
+                    patch((s) => {
+                        const nn = makeNode();
+                        const parentId = Object.keys(s.nodes).find((pid) =>
+                            s.nodes[pid].childIds?.includes(selectedId),
+                        );
+                        if (!parentId) {
+                            // Selected node is root — new node becomes root, old root its child
+                            return {
+                                nodes: {
+                                    ...s.nodes,
+                                    [nn.id]: { ...nn, childIds: [selectedId] },
+                                },
+                                rootId: nn.id,
+                                selectedId: nn.id,
+                            };
+                        }
+                        // Normal case: slot new node in where selected was, make selected its child
+                        const parent = s.nodes[parentId];
+                        const idx = parent.childIds.indexOf(selectedId);
+                        const nc = [...parent.childIds];
+                        nc.splice(idx, 1, nn.id);
+                        return {
+                            nodes: {
+                                ...s.nodes,
+                                [nn.id]: { ...nn, childIds: [selectedId] },
+                                [parentId]: { ...parent, childIds: nc },
+                            },
+                            selectedId: nn.id,
+                        };
+                    });
+                }
+
+                function addSibling() {
+                    if (!selectedId) return;
+                    patch((s) => {
+                        const parentId = Object.keys(s.nodes).find((pid) =>
+                            s.nodes[pid].childIds?.includes(selectedId),
+                        );
+                        if (!parentId) return s;
+                        const nn = makeNode();
+                        const parent = s.nodes[parentId];
+                        const idx = parent.childIds.indexOf(selectedId);
+                        const nc = [...parent.childIds];
+                        nc.splice(idx + 1, 0, nn.id);
+                        return {
+                            nodes: {
+                                ...s.nodes,
+                                [nn.id]: nn,
+                                [parentId]: { ...parent, childIds: nc },
+                            },
+                            selectedId: nn.id,
+                        };
+                    });
+                }
+
+                function addSpacer() {
+                    if (!selectedId) return;
+                    patch((s) => {
+                        const parentId = Object.keys(s.nodes).find((pid) =>
+                            s.nodes[pid].childIds?.includes(selectedId),
+                        );
+                        if (!parentId) return s;
+                        const sp = { id: uid(), type: "spacer", childIds: [] };
+                        const parent = s.nodes[parentId];
+                        const idx = parent.childIds.indexOf(selectedId);
+                        const nc = [...parent.childIds];
+                        nc.splice(idx + 1, 0, sp.id);
+                        return {
+                            nodes: {
+                                ...s.nodes,
+                                [sp.id]: sp,
+                                [parentId]: { ...parent, childIds: nc },
+                            },
+                        };
+                    });
+                }
+
+                function requestDelete() {
+                    if (!selectedId) return;
+                    patch(() => ({ deleteModal: { nodeId: selectedId } }));
+                }
+
+                function confirmDelete(mode) {
+                    const { nodeId } = deleteModal;
+                    patch((s) => {
+                        const node = s.nodes[nodeId];
+                        const newNodes = { ...s.nodes };
+                        const parentId = Object.keys(newNodes).find((pid) =>
+                            newNodes[pid].childIds?.includes(nodeId),
+                        );
+                        function removeBranch(id) {
+                            const n = newNodes[id];
+                            if (!n) return;
+                            (n.childIds || []).forEach(removeBranch);
+                            delete newNodes[id];
+                        }
+                        if (
+                            mode === "promote" &&
+                            node.childIds?.length &&
+                            parentId
+                        ) {
+                            const parent = newNodes[parentId];
+                            const idx = parent.childIds.indexOf(nodeId);
+                            const nc = [...parent.childIds];
+                            nc.splice(idx, 1, ...(node.childIds || []));
+                            newNodes[parentId] = { ...parent, childIds: nc };
+                            delete newNodes[nodeId];
+                        } else {
+                            removeBranch(nodeId);
+                            if (parentId)
+                                newNodes[parentId] = {
+                                    ...newNodes[parentId],
+                                    childIds: newNodes[
+                                        parentId
+                                    ].childIds.filter((c) => c !== nodeId),
+                                };
+                        }
+                        return {
+                            nodes: newNodes,
+                            selectedId: null,
+                            deleteModal: null,
+                        };
+                    });
+                }
+
+                function saveJSON() {
+                    const blob = new Blob(
+                        [
+                            JSON.stringify(
+                                {
+                                    nodes,
+                                    rootId,
+                                    colorLabels,
+                                    collapsedIds,
+                                    version: 1,
+                                },
+                                null,
+                                2,
+                            ),
+                        ],
+                        { type: "application/json" },
+                    );
+                    const a = document.createElement("a");
+                    a.download = "scaffold-chart.json";
+                    a.href = URL.createObjectURL(blob);
+                    a.click();
+                }
+
+                function loadJSON(e) {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        try {
+                            const {
+                                nodes: n,
+                                rootId: r,
+                                colorLabels: cl,
+                                collapsedIds: ci,
+                            } = JSON.parse(ev.target.result);
+                            patch(() => ({
+                                nodes: n,
+                                rootId: r,
+                                selectedId: null,
+                                deleteModal: null,
+                                colorLabels:
+                                    cl ||
+                                    Object.fromEntries(
+                                        TEAM_COLORS.map((tc) => [
+                                            tc.id,
+                                            tc.label,
+                                        ]),
+                                    ),
+                                collapsedIds: ci || {},
+                            }));
+                        } catch {
+                            alert(
+                                "Could not read that file — is it a valid Scaffold JSON?",
+                            );
+                        }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = "";
+                }
+
+                // LinkedIn SVG icon (reused in footer)
+                const LiIcon = h(
+                    "svg",
+                    {
+                        xmlns: "http://www.w3.org/2000/svg",
+                        width: 14,
+                        height: 14,
+                        viewBox: "0 0 24 24",
+                        fill: "#0a66c2",
+                        style: { verticalAlign: "-2px", marginRight: 4 },
+                    },
+                    h("rect", { width: 20, height: 20, x: 2, y: 2, rx: 4 }),
+                    h("path", {
+                        fill: "white",
+                        d: "M8 10h-2v7h2v-7zm-1-3.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 3c-1.2 0-2 .6-2.3 1.2V10h-2v7h2v-3.8c0-.9.7-1.7 1.6-1.7.9 0 1.4.8 1.4 1.7V17h2v-4c0-1.7-1-3.2-2.7-3.2z",
+                    }),
+                );
+
+                return h(
+                    "div",
+                    {
+                        style: {
+                            display: "flex",
+                            flexDirection: "column",
+                            height: "100vh",
+                        },
+                    },
+
+                    // ── Header (matches ClearCut / PostScript pattern) ──────────────────────
+                    h(
+                        "div",
+                        {
+                            style: {
+                                borderBottom: `1px solid ${C.border}`,
+                                background: C.bg,
+                                flexShrink: 0,
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    padding: "24px 28px 16px",
+                                    display: "grid",
+                                    gridTemplateColumns: "1fr auto",
+                                    alignItems: "center",
+                                    gap: 24,
+                                },
+                            },
+                            // Left: subtitle → logo + title
+                            h(
+                                "div",
+                                null,
+                                h(
+                                    "div",
+                                    {
+                                        style: {
+                                            fontSize: 11,
+                                            fontWeight: 700,
+                                            letterSpacing: 1.5,
+                                            textTransform: "uppercase",
+                                            color: C.textLight,
+                                            marginBottom: 10,
+                                        },
+                                    },
+                                    "Map every role. Build every team.",
+                                ),
+                                h(
+                                    "div",
+                                    {
+                                        style: {
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: 14,
+                                        },
+                                    },
+                                    // Logo: mini org-chart icon
+                                    h(
+                                        "svg",
+                                        {
+                                            width: 52,
+                                            height: 52,
+                                            viewBox: "0 0 24 24",
+                                            fill: "none",
+                                            style: { flexShrink: 0 },
+                                        },
+                                        h("rect", {
+                                            x: 1,
+                                            y: 1,
+                                            width: 22,
+                                            height: 22,
+                                            rx: 5,
+                                            fill: "#0D182B",
+                                            stroke: "#1A2940",
+                                            strokeWidth: 0.5,
+                                        }),
+                                        // root node
+                                        h("rect", {
+                                            x: 8.5,
+                                            y: 3,
+                                            width: 7,
+                                            height: 4.5,
+                                            rx: 0.8,
+                                            fill: "#1E6BD6",
+                                            opacity: 0.9,
+                                        }),
+                                        // spine down
+                                        h("line", {
+                                            x1: 12,
+                                            y1: 7.5,
+                                            x2: 12,
+                                            y2: 10.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1.2,
+                                        }),
+                                        // horizontal bar
+                                        h("line", {
+                                            x1: 5.5,
+                                            y1: 10.5,
+                                            x2: 18.5,
+                                            y2: 10.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1.2,
+                                        }),
+                                        // left child
+                                        h("line", {
+                                            x1: 5.5,
+                                            y1: 10.5,
+                                            x2: 5.5,
+                                            y2: 12.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1.2,
+                                        }),
+                                        h("rect", {
+                                            x: 2.5,
+                                            y: 12.5,
+                                            width: 6,
+                                            height: 4,
+                                            rx: 0.6,
+                                            fill: "rgba(255,255,255,0.18)",
+                                        }),
+                                        // centre child
+                                        h("line", {
+                                            x1: 12,
+                                            y1: 10.5,
+                                            x2: 12,
+                                            y2: 12.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1.2,
+                                        }),
+                                        h("rect", {
+                                            x: 9,
+                                            y: 12.5,
+                                            width: 6,
+                                            height: 4,
+                                            rx: 0.6,
+                                            fill: "rgba(255,255,255,0.18)",
+                                        }),
+                                        // right child
+                                        h("line", {
+                                            x1: 18.5,
+                                            y1: 10.5,
+                                            x2: 18.5,
+                                            y2: 12.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1.2,
+                                        }),
+                                        h("rect", {
+                                            x: 15.5,
+                                            y: 12.5,
+                                            width: 6,
+                                            height: 4,
+                                            rx: 0.6,
+                                            fill: "rgba(255,255,255,0.18)",
+                                        }),
+                                        // grandchild + assistant sidecar
+                                        h("line", {
+                                            x1: 5.5,
+                                            y1: 16.5,
+                                            x2: 5.5,
+                                            y2: 18.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1,
+                                        }),
+                                        h("rect", {
+                                            x: 2.5,
+                                            y: 18.5,
+                                            width: 5,
+                                            height: 3,
+                                            rx: 0.5,
+                                            fill: "rgba(255,255,255,0.1)",
+                                        }),
+                                        h("line", {
+                                            x1: 8.5,
+                                            y1: 14.5,
+                                            x2: 11,
+                                            y2: 14.5,
+                                            stroke: "#243550",
+                                            strokeWidth: 1,
+                                            strokeDasharray: "2 1.5",
+                                        }),
+                                        h("rect", {
+                                            x: 11,
+                                            y: 13,
+                                            width: 4,
+                                            height: 3,
+                                            rx: 0.5,
+                                            fill: "#E6B85C",
+                                            opacity: 0.35,
+                                        }),
+                                    ),
+                                    h(
+                                        "h1",
+                                        {
+                                            style: {
+                                                fontSize: 52,
+                                                lineHeight: 1.02,
+                                                fontWeight: 800,
+                                                letterSpacing: -2,
+                                                margin: 0,
+                                                color: C.text,
+                                            },
+                                        },
+                                        "Scaffold",
+                                    ),
+                                ),
+                            ),
+                            // Right: description
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 16,
+                                        color: C.textMid,
+                                        textAlign: "right",
+                                        lineHeight: 1.6,
+                                        maxWidth: 480,
+                                        fontWeight: 500,
+                                    },
+                                },
+                                "Map, visualise and share your organisation's structure.",
+                            ),
+                        ),
+                    ),
+
+                    h(Toolbar, {
+                        settings,
+                        fileRef,
+                        onToggle: (key) =>
+                            patch((s) => ({
+                                settings: {
+                                    ...s.settings,
+                                    [key]: !s.settings[key],
+                                },
+                            })),
+                        onSave: saveJSON,
+                        onLoad: loadJSON,
+                        onExportPNG: () =>
+                            exportPNG(nodes, rootId, settings, colorLabels),
+                    }),
+                    h(
+                        "div",
+                        {
+                            style: {
+                                flex: 1,
+                                display: "flex",
+                                overflow: "hidden",
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    flex: 1,
+                                    overflow: "hidden",
+                                    position: "relative",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                },
+                            },
+                            h(
+                                "div",
+                                { style: { flex: 1, overflow: "auto" } },
+                                h(ChartCanvas, {
+                                    nodes,
+                                    rootId,
+                                    selectedId,
+                                    settings,
+                                    onSelectNode: (id) =>
+                                        patch(() => ({ selectedId: id })),
+                                    collapsedIds,
+                                    onToggleCollapse: toggleCollapse,
+                                }),
+                            ),
+                            h(Legend, {
+                                settings,
+                                nodes,
+                                colorLabels,
+                                onUpdateColorLabel: updateColorLabel,
+                            }),
+                            h(TotalsBox, { nodes }),
+                        ),
+                        selectedNode &&
+                            h(EditPanel, {
+                                node: selectedNode,
+                                nodes,
+                                colorLabels,
+                                onUpdate: updateNode,
+                                onClose: () =>
+                                    patch(() => ({ selectedId: null })),
+                                onAddAbove: addAbove,
+                                onAddChild: addChild,
+                                onAddSibling: addSibling,
+                                onAddSpacer: addSpacer,
+                                onDelete: requestDelete,
+                            }),
+                    ),
+                    deleteModal &&
+                        h(DeleteModal, {
+                            node: nodes[deleteModal.nodeId],
+                            hasChildren:
+                                (nodes[deleteModal.nodeId]?.childIds?.length ||
+                                    0) > 0,
+                            onPromote: () => confirmDelete("promote"),
+                            onDeleteAll: () => confirmDelete("all"),
+                            onCancel: () =>
+                                patch(() => ({ deleteModal: null })),
+                        }),
+
+                    // ── Footer (matches ClearCut / PostScript pattern) ──────────────────────
+                    h(
+                        "div",
+                        {
+                            style: {
+                                borderTop: `1px solid ${C.border}`,
+                                background: C.bgSoft,
+                                flexShrink: 0,
+                            },
+                        },
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    padding: "10px 24px",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 20,
+                                    flexWrap: "wrap",
+                                    fontSize: 12,
+                                    color: C.textLight,
+                                },
+                            },
+                            h(
+                                "span",
+                                {
+                                    style: {
+                                        fontWeight: 700,
+                                        color: C.textMid,
+                                        whiteSpace: "nowrap",
+                                        display: "flex",
+                                        alignItems: "center",
+                                    },
+                                },
+                                LiIcon,
+                                "Built by\u00a0",
+                                h(
+                                    "a",
+                                    {
+                                        href: "https://www.linkedin.com/in/ahmedsidat/",
+                                        target: "_blank",
+                                        rel: "noopener noreferrer",
+                                        style: {
+                                            color: C.textMid,
+                                            textDecoration: "none",
+                                            fontWeight: 700,
+                                        },
+                                    },
+                                    "Ahmed Sidat",
+                                ),
+                            ),
+                            h(
+                                "span",
+                                {
+                                    style: {
+                                        flex: 1,
+                                        fontStyle: "italic",
+                                        color: C.textLight,
+                                        minWidth: 0,
+                                    },
+                                },
+                                "Exploring the nexus between leadership, next-gen sales and marketing mastery",
+                            ),
+                            h(
+                                "span",
+                                {
+                                    style: {
+                                        whiteSpace: "nowrap",
+                                        color: C.textLight,
+                                    },
+                                },
+                                `\u00a9 ${new Date().getFullYear()} Ahmed Sidat. All rights reserved.`,
+                            ),
+                        ),
+                    ),
+                );
+            }
+
+            ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+        </script>
+    </body>
+</html>
