@@ -755,6 +755,110 @@
                 link.click();
             }
 
+            // ── CSV EXPORT ──────────────────────────────────────────────────────────────
+            function exportCSV(nodes, rootId, colorLabels) {
+                // Build parent map
+                const parentMap = {};
+                Object.entries(nodes).forEach(([id, node]) => {
+                    (node.childIds || []).forEach((cid) => {
+                        parentMap[cid] = id;
+                    });
+                });
+
+                // Build depth map via BFS
+                const depthMap = {};
+                const queue = [{ id: rootId, depth: 1 }];
+                depthMap[rootId] = 1;
+                while (queue.length > 0) {
+                    const { id, depth } = queue.shift();
+                    const node = nodes[id];
+                    if (!node) continue;
+                    (node.childIds || []).forEach((cid) => {
+                        if (depthMap[cid] === undefined) {
+                            depthMap[cid] = depth + 1;
+                            queue.push({ id: cid, depth: depth + 1 });
+                        }
+                    });
+                }
+
+                // Helper to escape CSV value
+                function escapeCSV(value) {
+                    if (value == null) return "";
+                    const str = String(value);
+                    if (str.includes('"') || str.includes(",") || str.includes("\n")) {
+                        return '"' + str.replace(/"/g, '""') + '"';
+                    }
+                    return str;
+                }
+
+                // Build hierarchy path for each node
+                function getHierarchyPath(id) {
+                    const path = [];
+                    let cur = id;
+                    while (cur) {
+                        const node = nodes[cur];
+                        if (!node) break;
+                        path.unshift(node.name || node.jobTitle || "Unnamed");
+                        cur = parentMap[cur];
+                    }
+                    return path.join(" > ");
+                }
+
+                // Build rows
+                const rows = [
+                    [
+                        "Name",
+                        "Job Title",
+                        "Type",
+                        "FTE %",
+                        "Seniority",
+                        "Team (Colour)",
+                        "Notes",
+                        "Parent Name",
+                        "Hierarchy Path",
+                        "Level",
+                    ],
+                ];
+                Object.entries(nodes).forEach(([id, node]) => {
+                    if (node.type === "spacer") return;
+                    const parentId = parentMap[id];
+                    const parentNode = parentId ? nodes[parentId] : null;
+                    const parentName = parentNode
+                        ? parentNode.name || parentNode.jobTitle || "Unnamed"
+                        : "";
+                    const colorLabel =
+                        colorLabels && colorLabels[node.teamColor]
+                            ? colorLabels[node.teamColor]
+                            : TEAM_COLORS.find((tc) => tc.id === node.teamColor)?.label ||
+                              node.teamColor;
+                    const seniorityLabel =
+                        SENIORITY.find((s) => s.id === node.seniority)?.label ||
+                        node.seniority;
+                    rows.push([
+                        escapeCSV(node.name || ""),
+                        escapeCSV(node.jobTitle || ""),
+                        node.type === "team" ? "Team" : "Individual",
+                        node.fte || "100",
+                        escapeCSV(seniorityLabel),
+                        escapeCSV(colorLabel),
+                        escapeCSV(node.description || ""),
+                        escapeCSV(parentName),
+                        escapeCSV(getHierarchyPath(id)),
+                        depthMap[id] || "0",
+                    ]);
+                });
+
+                // Create CSV content
+                const csvContent = rows.map((row) => row.join(",")).join("\n");
+                const blob = new Blob([csvContent], {
+                    type: "text/csv;charset=utf-8;",
+                });
+                const link = document.createElement("a");
+                link.download = "scaffold-chart.csv";
+                link.href = URL.createObjectURL(blob);
+                link.click();
+            }
+
             // ── SMALL COMPONENTS ────────────────────────────────────────────────────────
             function Btn({
                 onClick,
@@ -986,7 +1090,6 @@
                             border,
                             background: isTeam ? tc + "55" : C.card,
                             position: "relative",
-                            overflow: "hidden",
                             cursor: "pointer",
                             userSelect: "none",
                             outline: selected
@@ -994,6 +1097,16 @@
                                 : "2px solid transparent",
                             outlineOffset: 2,
                             transition: "outline-color 0.12s",
+                            display: "inline-flex",
+                            flexDirection: "row",
+                            alignItems: "stretch",
+                        },
+                    },
+                    h("div", {
+                        style: {
+                            position: "relative",
+                            flexShrink: 0,
+                            width: NW,
                             minHeight: getNodeDims(node).h,
                         },
                     },
@@ -1047,23 +1160,24 @@
                                             "Unnamed",
                                         ),
                                 ),
-                            h(
-                                "span",
-                                {
-                                    style: {
-                                        fontSize: 7,
-                                        fontWeight: 700,
-                                        letterSpacing: 0.7,
-                                        textTransform: "uppercase",
-                                        color: isTeam ? C.gold : C.textLight,
-                                        background: "rgba(0,0,0,0.22)",
-                                        padding: "2px 4px",
-                                        flexShrink: 0,
-                                        marginTop: 1,
+                            isTeam &&
+                                h(
+                                    "span",
+                                    {
+                                        style: {
+                                            fontSize: 7,
+                                            fontWeight: 700,
+                                            letterSpacing: 0.7,
+                                            textTransform: "uppercase",
+                                            color: C.gold,
+                                            background: "rgba(0,0,0,0.22)",
+                                            padding: "2px 4px",
+                                            flexShrink: 0,
+                                            marginTop: 1,
+                                        },
                                     },
-                                },
-                                isTeam ? "Team" : "Ind",
-                            ),
+                                    "Team",
+                                ),
                         ),
                         showSecondaryTitle &&
                             h(
@@ -1126,21 +1240,6 @@
                                     },
                                     descOpen ? "▴ Notes" : "▾ Notes",
                                 ),
-                                descOpen &&
-                                    h(
-                                        "div",
-                                        {
-                                            style: {
-                                                fontSize: 9,
-                                                color: C.textMid,
-                                                marginTop: 3,
-                                                lineHeight: 1.6,
-                                                background: "rgba(0,0,0,0.2)",
-                                                padding: "4px 6px",
-                                            },
-                                        },
-                                        node.description,
-                                    ),
                             ),
                         hasChildren &&
                             h(
@@ -1209,6 +1308,41 @@
                                 ),
                             ),
                     ),
+                    ),
+                    descOpen &&
+                        node.description &&
+                        settings.showDescription &&
+                        h(
+                            "div",
+                            {
+                                style: {
+                                    width: 155,
+                                    flexShrink: 0,
+                                    borderLeft: "1px solid rgba(255,255,255,0.10)",
+                                    padding: "7px 9px",
+                                    fontSize: 9,
+                                    color: C.textMid,
+                                    lineHeight: 1.65,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                },
+                            },
+                            h(
+                                "div",
+                                {
+                                    style: {
+                                        fontSize: 8,
+                                        fontWeight: 700,
+                                        letterSpacing: 0.6,
+                                        textTransform: "uppercase",
+                                        color: C.textLight,
+                                        marginBottom: 5,
+                                    },
+                                },
+                                "Notes",
+                            ),
+                            node.description,
+                        ),
                 );
             }
 
@@ -1683,6 +1817,8 @@
                 onSave,
                 onLoad,
                 onExportPNG,
+                onExportCSV,
+                onClearAll,
                 fileRef,
             }) {
                 const fields = [
@@ -1764,6 +1900,16 @@
                             { onClick: onExportPNG, variant: "muted" },
                             "⤓ PNG",
                         ),
+                        h(
+                            Btn,
+                            { onClick: onExportCSV, variant: "muted" },
+                            "⤓ CSV",
+                        ),
+                        h(
+                            Btn,
+                            { onClick: onClearAll, variant: "danger" },
+                            "✕ Clear",
+                        ),
                     ),
                     h("input", {
                         ref: fileRef,
@@ -1780,12 +1926,14 @@
                 settings,
                 nodes,
                 colorLabels,
+                colorOrder,
                 onUpdateColorLabel,
+                onUpdateColorOrder,
             }) {
                 const [editing, setEditing] = useState(false);
                 const usedColors = TEAM_COLORS.filter((tc) =>
                     Object.values(nodes).some((n) => n.teamColor === tc.id),
-                );
+                ).sort((a, b) => (colorOrder[a.id] ?? 999) - (colorOrder[b.id] ?? 999));
                 const showColours = usedColors.length > 0;
                 const showGrade = settings.showSeniority;
                 if (!showColours && !showGrade) return null;
@@ -1885,6 +2033,36 @@
                                                 marginTop: editing ? 0 : 1,
                                             },
                                         }),
+                                        editing
+                                            ? h("input", {
+                                                  type: "number",
+                                                  value:
+                                                      colorOrder && colorOrder[tc.id] != null
+                                                          ? colorOrder[tc.id]
+                                                          : 999,
+                                                  onChange: (e) =>
+                                                      onUpdateColorOrder(
+                                                          tc.id,
+                                                          parseInt(e.target.value, 10),
+                                                      ),
+                                                  style: {
+                                                      width: 36,
+                                                      fontSize: 9,
+                                                      background: C.bgSoft,
+                                                      border: `1px solid ${C.border}`,
+                                                      color: C.text,
+                                                      padding: "2px 4px",
+                                                      fontFamily: "inherit",
+                                                      marginRight: 4,
+                                                  },
+                                                  onFocus: (e) =>
+                                                      (e.target.style.borderColor =
+                                                          C.blue),
+                                                  onBlur: (e) =>
+                                                      (e.target.style.borderColor =
+                                                          C.border),
+                                              })
+                                            : null,
                                         editing
                                             ? h("input", {
                                                   value:
@@ -2146,7 +2324,7 @@
                                     position: "absolute",
                                     left: p.x + ox,
                                     top: p.y + oy,
-                                    width: p.w,
+                                    minWidth: p.w,
                                 },
                             },
                             node.type === "spacer"
@@ -2184,25 +2362,50 @@
             // ── APP ───────────────────────────────────────────────────────────────────────
             const INIT_ID = uid();
 
+            const DEFAULT_STATE = {
+                nodes: { [INIT_ID]: makeNode({ id: INIT_ID }) },
+                rootId: INIT_ID,
+                selectedId: null,
+                settings: {
+                    showName: true,
+                    showTitle: true,
+                    showFte: true,
+                    showSeniority: true,
+                    showDescription: true,
+                    showSubtotals: true,
+                },
+                deleteModal: null,
+                colorLabels: Object.fromEntries(
+                    TEAM_COLORS.map((tc) => [tc.id, tc.label]),
+                ),
+                colorOrder: Object.fromEntries(
+                    TEAM_COLORS.map((tc, i) => [tc.id, i]),
+                ),
+                collapsedIds: {},
+            };
+
+            function getInitialState() {
+                try {
+                    const saved = localStorage.getItem("scaffold_v1");
+                    if (!saved) return DEFAULT_STATE;
+                    const data = JSON.parse(saved);
+                    return {
+                        ...DEFAULT_STATE,
+                        nodes: data.nodes || DEFAULT_STATE.nodes,
+                        rootId: data.rootId || DEFAULT_STATE.rootId,
+                        colorLabels:
+                            data.colorLabels || DEFAULT_STATE.colorLabels,
+                        colorOrder: data.colorOrder || DEFAULT_STATE.colorOrder,
+                        collapsedIds:
+                            data.collapsedIds || DEFAULT_STATE.collapsedIds,
+                    };
+                } catch {
+                    return DEFAULT_STATE;
+                }
+            }
+
             function App() {
-                const [state, setState] = useState({
-                    nodes: { [INIT_ID]: makeNode({ id: INIT_ID }) },
-                    rootId: INIT_ID,
-                    selectedId: null,
-                    settings: {
-                        showName: true,
-                        showTitle: true,
-                        showFte: true,
-                        showSeniority: true,
-                        showDescription: true,
-                        showSubtotals: true,
-                    },
-                    deleteModal: null,
-                    colorLabels: Object.fromEntries(
-                        TEAM_COLORS.map((tc) => [tc.id, tc.label]),
-                    ),
-                    collapsedIds: {},
-                });
+                const [state, setState] = useState(getInitialState);
                 const fileRef = useRef();
                 const {
                     nodes,
@@ -2211,12 +2414,28 @@
                     settings,
                     deleteModal,
                     colorLabels,
+                    colorOrder,
                     collapsedIds,
                 } = state;
                 const selectedNode = selectedId ? nodes[selectedId] : null;
 
                 function patch(fn) {
-                    setState((s) => ({ ...s, ...fn(s) }));
+                    setState((s) => {
+                        const next = { ...s, ...fn(s) };
+                        try {
+                            localStorage.setItem(
+                                "scaffold_v1",
+                                JSON.stringify({
+                                    nodes: next.nodes,
+                                    rootId: next.rootId,
+                                    colorLabels: next.colorLabels,
+                                    colorOrder: next.colorOrder,
+                                    collapsedIds: next.collapsedIds,
+                                }),
+                            );
+                        } catch (e) {}
+                        return next;
+                    });
                 }
 
                 function updateNode(id, changes) {
@@ -2231,6 +2450,12 @@
                 function updateColorLabel(colorId, label) {
                     patch((s) => ({
                         colorLabels: { ...s.colorLabels, [colorId]: label },
+                    }));
+                }
+
+                function updateColorOrder(colorId, order) {
+                    patch((s) => ({
+                        colorOrder: { ...s.colorOrder, [colorId]: order },
                     }));
                 }
 
@@ -2389,6 +2614,28 @@
                     });
                 }
 
+                function clearAll() {
+                    if (
+                        !window.confirm(
+                            "Clear everything and start afresh? This cannot be undone.",
+                        )
+                    )
+                        return;
+                    const id = uid();
+                    try {
+                        localStorage.removeItem("scaffold_v1");
+                    } catch (e) {}
+                    setState({
+                        ...DEFAULT_STATE,
+                        nodes: { [id]: makeNode({ id }) },
+                        rootId: id,
+                        colorOrder: Object.fromEntries(
+                            TEAM_COLORS.map((tc, i) => [tc.id, i]),
+                        ),
+                        collapsedIds: {},
+                    });
+                }
+
                 function saveJSON() {
                     const blob = new Blob(
                         [
@@ -2397,6 +2644,7 @@
                                     nodes,
                                     rootId,
                                     colorLabels,
+                                    colorOrder,
                                     collapsedIds,
                                     version: 1,
                                 },
@@ -2422,6 +2670,7 @@
                                 nodes: n,
                                 rootId: r,
                                 colorLabels: cl,
+                                colorOrder: co,
                                 collapsedIds: ci,
                             } = JSON.parse(ev.target.result);
                             patch(() => ({
@@ -2435,6 +2684,14 @@
                                         TEAM_COLORS.map((tc) => [
                                             tc.id,
                                             tc.label,
+                                        ]),
+                                    ),
+                                colorOrder:
+                                    co ||
+                                    Object.fromEntries(
+                                        TEAM_COLORS.map((tc, i) => [
+                                            tc.id,
+                                            i,
                                         ]),
                                     ),
                                 collapsedIds: ci || {},
@@ -2708,6 +2965,8 @@
                         onLoad: loadJSON,
                         onExportPNG: () =>
                             exportPNG(nodes, rootId, settings, colorLabels),
+                        onExportCSV: () => exportCSV(nodes, rootId, colorLabels),
+                        onClearAll: clearAll,
                     }),
                     h(
                         "div",
@@ -2747,7 +3006,9 @@
                                 settings,
                                 nodes,
                                 colorLabels,
+                                colorOrder,
                                 onUpdateColorLabel: updateColorLabel,
+                                onUpdateColorOrder: updateColorOrder,
                             }),
                             h(TotalsBox, { nodes }),
                         ),
